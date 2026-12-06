@@ -9,9 +9,10 @@ import { addDays } from "../shared/insights.js";
 import type { BackupFile } from "../shared/types.js";
 import { aiConfigured, AiError, askJson, MODEL } from "./claude.js";
 import type { DB } from "./db.js";
-import { WEEKLY_REVIEW_SYSTEM, weeklyReviewSchema, weeklyReviewUserPrompt } from "./prompts.js";
+import { TUTOR_SYSTEM, WEEKLY_REVIEW_SYSTEM, weeklyReviewSchema, weeklyReviewUserPrompt } from "./prompts.js";
+import { buildTutorPrompt } from "./tutor.js";
 import { buildReviewSummary } from "./reviewSummary.js";
-import { backupSchema, entryInputSchema, formatZodError, mockInputSchema, settingsSchema } from "./validation.js";
+import { backupSchema, entryInputSchema, formatZodError, mockInputSchema, settingsSchema, tutorRequestSchema, tutorResultSchema } from "./validation.js";
 
 export function localToday(): string {
   const d = new Date();
@@ -39,8 +40,12 @@ function idParam(req: Request): number {
   return id;
 }
 
-export function createApp(db: DB, opts: { staticDir?: string; backupDir?: string; today?: () => string } = {}) {
+export function createApp(
+  db: DB,
+  opts: { staticDir?: string; backupDir?: string; today?: () => string; ai?: typeof askJson } = {},
+) {
   const today = opts.today ?? localToday;
+  const ai = opts.ai ?? askJson;
   const app = express();
   app.use(express.json({ limit: "25mb" }));
 
@@ -102,7 +107,7 @@ export function createApp(db: DB, opts: { staticDir?: string; backupDir?: string
       throw new HttpError(400, "Log at least 5 questions in the last 4 weeks before running a weekly review.");
     }
     const summary = buildReviewSummary(entries, db.listMocks(), db.getSettings(), t);
-    const result = await askJson({
+    const result = await ai({
       system: WEEKLY_REVIEW_SYSTEM,
       user: weeklyReviewUserPrompt(JSON.stringify(summary, null, 2)),
       schema: weeklyReviewSchema,
@@ -110,6 +115,41 @@ export function createApp(db: DB, opts: { staticDir?: string; backupDir?: string
     });
     if (result.leaks.length === 0) throw new AiError("Claude returned no leaks. Try again.");
     res.status(201).json(db.saveReview({ ...result, leaks: result.leaks.slice(0, 3) }));
+  });
+
+  // ── Explain-it-back tutor (Claude) ──
+  app.get("/api/tutor", (_req, res) => res.json(db.listTutorSessions()));
+  app.get("/api/tutor/preview", (req, res) => {
+    // Exactly what would be sent for this entry and reasoning.
+    const entry = db.getEntry(Number(req.query.entryId));
+    if (!entry) throw new HttpError(404, "Entry not found");
+    res.json({ system: TUTOR_SYSTEM, user: buildTutorPrompt(entry, db.getSettings(), String(req.query.reasoning ?? ""), null) });
+  });
+  app.post("/api/tutor", async (req, res) => {
+    const body = parse(tutorRequestSchema, req.body);
+    const entry = db.getEntry(body.entryId);
+    if (!entry) throw new HttpError(404, "Entry not found");
+    if (entry.correct && !entry.errorCause) {
+      throw new HttpError(400, "The tutor is for missed questions (or correct ones you flagged, like a lucky guess).");
+    }
+    let previous = null;
+    if (body.previousId != null) {
+      previous = db.getTutorSession(body.previousId);
+      if (!previous || previous.entryId !== entry.id) throw new HttpError(400, "That earlier tutor round doesn't belong to this question.");
+    }
+    const result = await ai({
+      system: TUTOR_SYSTEM,
+      user: buildTutorPrompt(entry, db.getSettings(), body.reasoning, previous),
+      schema: tutorResultSchema,
+      effort: "high",
+    });
+    if (result.status === "found" && !result.errorStep.trim()) {
+      throw new AiError("Claude didn't point to a specific step. Try again, or add more detail to your reasoning.");
+    }
+    if (result.status === "need_more" && !result.followUpQuestion.trim()) {
+      throw new AiError("Claude wanted more detail but didn't say what. Try again.");
+    }
+    res.status(201).json(db.createTutorSession({ entryId: entry.id, parentId: previous?.id ?? null, reasoning: body.reasoning, result }));
   });
 
   // ── Backup / export ──
@@ -136,6 +176,7 @@ export function createApp(db: DB, opts: { staticDir?: string; backupDir?: string
       entries: backup.entries.length,
       mocks: backup.mocks.length,
       reviews: backup.reviews.length,
+      tutorSessions: backup.tutorSessions.length,
       safetyCopy: safetyCopy ? path.basename(safetyCopy) : null,
     });
   });

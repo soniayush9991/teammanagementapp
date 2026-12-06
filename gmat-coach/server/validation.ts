@@ -1,7 +1,7 @@
 // Input validation for everything the browser sends to the server.
 
 import { z } from "zod";
-import { DIFFICULTIES, ERROR_CAUSES, MOCK_KINDS, SECTIONS, SOURCE_TYPES } from "../shared/types.js";
+import { DIFFICULTIES, ERROR_CAUSES, MOCK_KINDS, SECTIONS, SOURCE_TYPES, TUTOR_ERROR_TYPES } from "../shared/types.js";
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 const shortText = (max: number) => z.string().trim().max(max).default("");
@@ -85,6 +85,37 @@ const reviewResultSchemaLoose = z.object({
   caution: z.string(),
 });
 
+export const tutorRequestSchema = z.object({
+  entryId: z.number().int().positive(),
+  reasoning: z.string().trim().min(20, "Write a few sentences about how you approached it (at least 20 characters)").max(4000, "Keep your reasoning under 4000 characters"),
+  previousId: z.number().int().positive().nullable().default(null),
+});
+
+/** What Claude must return for the tutor. Checked before anything is saved or shown. */
+export const tutorResultSchema = z.object({
+  status: z.enum(["found", "need_more"]),
+  summary: z.string(),
+  errorStep: z.string(),
+  whatWentWrong: z.string(),
+  errorType: z.enum(TUTOR_ERROR_TYPES),
+  correctMethod: z.string(),
+  fasterMethod: z.string(),
+  rememberThis: z.string(),
+  selfCheck: z.string(),
+  noteDraft: z.string(),
+  followUpQuestion: z.string(),
+  confidence: z.enum(["low", "medium", "high"]),
+});
+
+const tutorSessionBackup = z.object({
+  id: z.number().int(),
+  entryId: z.number().int(),
+  parentId: z.number().int().nullable(),
+  createdAt: z.string(),
+  reasoning: z.string(),
+  result: tutorResultSchema,
+});
+
 export const backupSchema = z.object({
   app: z.literal("gmat-coach"),
   version: z.literal(1),
@@ -124,6 +155,7 @@ export const backupSchema = z.object({
   ),
   settings: z.unknown(),
   reviews: z.array(z.object({ id: z.number().int(), createdAt: z.string(), result: reviewResultSchemaLoose })).default([]),
+  tutorSessions: z.array(tutorSessionBackup).default([]),
 });
 
 export function formatZodError(err: z.ZodError): string {

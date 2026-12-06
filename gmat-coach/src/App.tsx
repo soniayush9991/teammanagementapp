@@ -6,20 +6,22 @@ import { InsightsPage } from "./pages/Insights";
 import { LogPage } from "./pages/LogPage";
 import { MocksPage } from "./pages/Mocks";
 import { SettingsPage } from "./pages/SettingsPage";
+import { TutorPage } from "./pages/TutorPage";
 import { ToastContext, type ToastFn } from "./toast";
 
 const PAGES = [
   { id: "dashboard", label: "Dashboard" },
   { id: "log", label: "Error log" },
+  { id: "tutor", label: "Tutor" },
   { id: "insights", label: "Insights" },
   { id: "mocks", label: "Mocks" },
   { id: "settings", label: "Settings" },
 ] as const;
 export type PageId = (typeof PAGES)[number]["id"];
 
-function pageFromHash(): PageId {
-  const h = window.location.hash.replace("#", "");
-  return (PAGES.find((p) => p.id === h)?.id ?? "dashboard") as PageId;
+function routeFromHash(): { page: PageId; param: string } {
+  const [h = "", param = ""] = window.location.hash.replace("#", "").split("/");
+  return { page: (PAGES.find((p) => p.id === h)?.id ?? "dashboard") as PageId, param };
 }
 
 export interface AppData {
@@ -28,12 +30,14 @@ export interface AppData {
   settings: Settings;
   health: Health;
   reload: () => Promise<void>;
-  go: (p: PageId) => void;
+  go: (p: PageId, param?: string) => void;
+  param: string;
 }
 
 export function App() {
-  const [page, setPage] = useState<PageId>(pageFromHash);
-  const [data, setData] = useState<Omit<AppData, "reload" | "go"> | null>(null);
+  const [route, setRoute] = useState(routeFromHash);
+  const page = route.page;
+  const [data, setData] = useState<Omit<AppData, "reload" | "go" | "param"> | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; error: boolean } | null>(null);
 
@@ -49,7 +53,7 @@ export function App() {
 
   useEffect(() => {
     void reload();
-    const onHash = () => setPage(pageFromHash());
+    const onHash = () => setRoute(routeFromHash());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, [reload]);
@@ -66,9 +70,9 @@ export function App() {
     window.setTimeout(() => setToast((t) => (t?.msg === msg ? null : t)), error ? 6000 : 2200);
   }, []);
 
-  const go = (p: PageId) => {
-    window.location.hash = p;
-    setPage(p);
+  const go = (p: PageId, param?: string) => {
+    window.location.hash = param ? `${p}/${param}` : p;
+    setRoute({ page: p, param: param ?? "" });
   };
 
   return (
@@ -99,11 +103,12 @@ export function App() {
           {!data && !loadError && <p className="muted">Loading…</p>}
           {data && (
             <>
-              {page === "dashboard" && <Dashboard {...data} reload={reload} go={go} />}
-              {page === "log" && <LogPage {...data} reload={reload} go={go} />}
-              {page === "insights" && <InsightsPage {...data} reload={reload} go={go} />}
-              {page === "mocks" && <MocksPage {...data} reload={reload} go={go} />}
-              {page === "settings" && <SettingsPage {...data} reload={reload} go={go} />}
+              {page === "dashboard" && <Dashboard {...data} reload={reload} go={go} param={route.param} />}
+              {page === "log" && <LogPage {...data} reload={reload} go={go} param={route.param} />}
+              {page === "tutor" && <TutorPage {...data} reload={reload} go={go} param={route.param} />}
+              {page === "insights" && <InsightsPage {...data} reload={reload} go={go} param={route.param} />}
+              {page === "mocks" && <MocksPage {...data} reload={reload} go={go} param={route.param} />}
+              {page === "settings" && <SettingsPage {...data} reload={reload} go={go} param={route.param} />}
             </>
           )}
         </main>

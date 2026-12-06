@@ -24,6 +24,7 @@ export function EntryTable(props: {
   editingId: number | null;
   onEdit: (e: Entry) => void;
   onChanged: () => Promise<void>;
+  onExplain: (e: Entry) => void;
 }) {
   const { entries, settings } = props;
   const toast = useToast();
@@ -198,6 +199,13 @@ export function EntryTable(props: {
                       </div>
                     </td>
                     <td style={{ whiteSpace: "nowrap" }}>
+                      {(!e.correct || e.errorCause) && (
+                        <>
+                          <button className="btn small" onClick={() => props.onExplain(e)} title="Type your reasoning and find where it went wrong">
+                            Explain
+                          </button>{" "}
+                        </>
+                      )}
                       <button className="btn small" onClick={() => props.onEdit(e)}>
                         Edit
                       </button>{" "}

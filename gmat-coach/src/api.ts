@@ -1,6 +1,6 @@
 // Small wrapper around fetch for talking to our own server.
 
-import type { BackupFile, Entry, EntryInput, Mock, MockInput, Review, Settings } from "../shared/types";
+import type { BackupFile, Entry, EntryInput, Mock, MockInput, Review, Settings, TutorSession } from "../shared/types";
 
 export interface Health {
   ok: boolean;
@@ -50,6 +50,11 @@ export const api = {
   reviews: () => request<Review[]>("GET", "/api/reviews"),
   reviewPreview: () => request<unknown>("GET", "/api/reviews/preview"),
   runReview: () => request<Review>("POST", "/api/reviews"),
+  tutorSessions: () => request<TutorSession[]>("GET", "/api/tutor"),
+  tutorPreview: (entryId: number, reasoning: string) =>
+    request<{ system: string; user: string }>("GET", `/api/tutor/preview?entryId=${entryId}&reasoning=${encodeURIComponent(reasoning)}`),
+  runTutor: (entryId: number, reasoning: string, previousId: number | null) =>
+    request<TutorSession>("POST", "/api/tutor", { entryId, reasoning, previousId }),
   importBackup: (b: BackupFile) =>
     request<{ ok: true; entries: number; mocks: number; reviews: number; safetyCopy: string | null }>("POST", "/api/import", b),
 };

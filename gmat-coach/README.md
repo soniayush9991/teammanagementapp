@@ -78,6 +78,13 @@ terminal.
 - **Weekly review:** sends a numbers-only summary (no notes, no question references) to
   Claude and returns 3 leaks with what to do about each. Click "See exactly what gets sent"
   to inspect the summary first.
+- **Tutor:** for a question you missed (click **Explain** on a row in the error log, or pick
+  one on the Tutor page), type how you approached it, step by step, in your own words.
+  Claude points to the exact step where it went wrong, explains why, names a faster method,
+  and drafts a short note you can add to the entry. Claude **never sees the question**. It gets
+  only your reasoning, your notes and the topic (not the source, chapter or question number;
+  "See exactly what gets sent" shows it). If your description is too thin it asks you one
+  follow-up question instead of guessing. Always check its fix against the official explanation.
 - **Mocks:** log official practice exams here. They drive the score estimate: the average
   of your last 3 official mocks.
 - **Settings:**
@@ -107,7 +114,7 @@ model declines a request the API retries it on another model.
 ## For later: developer commands
 
 ```bash
-npm test            # run the tests (insights maths, API)
+npm test            # run the tests (insights maths, API, tutor)
 npm run typecheck   # check the TypeScript
 npm run dev         # live-reloading dev mode on http://localhost:5173
 ```

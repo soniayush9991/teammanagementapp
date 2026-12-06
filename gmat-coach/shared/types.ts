@@ -95,6 +95,34 @@ export interface Review {
   result: WeeklyReviewResult;
 }
 
+export const TUTOR_ERROR_TYPES = [...ERROR_CAUSES, "unclear"] as const;
+export type TutorErrorType = (typeof TUTOR_ERROR_TYPES)[number];
+
+/** Claude's analysis of where your reasoning went wrong. Built only from your notes and reasoning. */
+export interface TutorResult {
+  status: "found" | "need_more";
+  summary: string;
+  errorStep: string;
+  whatWentWrong: string;
+  errorType: TutorErrorType;
+  correctMethod: string;
+  fasterMethod: string;
+  rememberThis: string;
+  selfCheck: string;
+  noteDraft: string;
+  followUpQuestion: string;
+  confidence: "low" | "medium" | "high";
+}
+
+export interface TutorSession {
+  id: number;
+  entryId: number;
+  parentId: number | null;
+  createdAt: string;
+  reasoning: string;
+  result: TutorResult;
+}
+
 export interface BackupFile {
   app: "gmat-coach";
   version: 1;
@@ -103,6 +131,7 @@ export interface BackupFile {
   mocks: Mock[];
   settings: Settings;
   reviews: Review[];
+  tutorSessions: TutorSession[];
 }
 
 export const SECTION_LABELS: Record<Section, string> = {

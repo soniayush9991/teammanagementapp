@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
 import { mergeSettings } from "../shared/defaults.js";
-import type { BackupFile, Entry, EntryInput, Mock, MockInput, Review, Settings, WeeklyReviewResult } from "../shared/types.js";
+import type { BackupFile, Entry, EntryInput, Mock, MockInput, Review, Settings, TutorResult, TutorSession, WeeklyReviewResult } from "../shared/types.js";
 
 export type DB = ReturnType<typeof openDb>;
 
@@ -53,6 +53,15 @@ export function openDb(file: string) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
       result_json TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS tutor_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+      parent_id INTEGER,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      reasoning TEXT NOT NULL,
+      result_json TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS tutor_entry ON tutor_sessions(entry_id);
   `);
 
   type Row = Record<string, unknown>;
@@ -85,6 +94,15 @@ export function openDb(file: string) {
     verbal: r.verbal == null ? null : Number(r.verbal),
     di: r.di == null ? null : Number(r.di),
     notes: String(r.notes),
+  });
+
+  const toTutor = (r: Row): TutorSession => ({
+    id: Number(r.id),
+    entryId: Number(r.entry_id),
+    parentId: r.parent_id == null ? null : Number(r.parent_id),
+    createdAt: String(r.created_at),
+    reasoning: String(r.reasoning),
+    result: JSON.parse(String(r.result_json)) as TutorResult,
   });
 
   const entryParams = (e: EntryInput) => [
@@ -177,6 +195,24 @@ export function openDb(file: string) {
       return api.listReviews().find((r) => r.id === Number(res.lastInsertRowid))!;
     },
 
+    listTutorSessions(entryId?: number): TutorSession[] {
+      const rows =
+        entryId == null
+          ? db.prepare("SELECT * FROM tutor_sessions ORDER BY id DESC").all()
+          : db.prepare("SELECT * FROM tutor_sessions WHERE entry_id = ? ORDER BY id DESC").all(entryId);
+      return (rows as Row[]).map(toTutor);
+    },
+    getTutorSession(id: number): TutorSession | null {
+      const r = db.prepare("SELECT * FROM tutor_sessions WHERE id = ?").get(id) as Row | undefined;
+      return r ? toTutor(r) : null;
+    },
+    createTutorSession(s: { entryId: number; parentId: number | null; reasoning: string; result: TutorResult }): TutorSession {
+      const res = db
+        .prepare("INSERT INTO tutor_sessions (entry_id, parent_id, reasoning, result_json) VALUES (?, ?, ?, ?)")
+        .run(s.entryId, s.parentId, s.reasoning, JSON.stringify(s.result));
+      return api.getTutorSession(Number(res.lastInsertRowid))!;
+    },
+
     exportAll(): BackupFile {
       return {
         app: "gmat-coach",
@@ -186,6 +222,7 @@ export function openDb(file: string) {
         mocks: api.listMocks(),
         settings: api.getSettings(),
         reviews: api.listReviews(),
+        tutorSessions: api.listTutorSessions().reverse(),
       };
     },
 
@@ -193,7 +230,7 @@ export function openDb(file: string) {
     importAll(b: BackupFile): void {
       db.exec("BEGIN");
       try {
-        db.exec("DELETE FROM entries; DELETE FROM mocks; DELETE FROM reviews; DELETE FROM settings;");
+        db.exec("DELETE FROM tutor_sessions; DELETE FROM entries; DELETE FROM mocks; DELETE FROM reviews; DELETE FROM settings;");
         const insE = db.prepare(
           `INSERT INTO entries (id, date, source_type, source_name, source_ref, question_number, section, question_type, topic, difficulty, time_sec, correct, error_cause, notes, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -203,6 +240,11 @@ export function openDb(file: string) {
         for (const m of b.mocks) insM.run(m.id, ...mockParams(m));
         const insR = db.prepare("INSERT INTO reviews (id, created_at, result_json) VALUES (?, ?, ?)");
         for (const r of b.reviews) insR.run(r.id, r.createdAt, JSON.stringify(r.result));
+        const insT = db.prepare("INSERT INTO tutor_sessions (id, entry_id, parent_id, created_at, reasoning, result_json) VALUES (?, ?, ?, ?, ?, ?)");
+        const entryIds = new Set(b.entries.map((e) => e.id));
+        for (const t of b.tutorSessions ?? []) {
+          if (entryIds.has(t.entryId)) insT.run(t.id, t.entryId, t.parentId, t.createdAt, t.reasoning, JSON.stringify(t.result));
+        }
         db.prepare("INSERT INTO settings (id, json) VALUES (1, ?)").run(JSON.stringify(mergeSettings(b.settings)));
         db.exec("COMMIT");
       } catch (err) {
